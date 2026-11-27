@@ -13,9 +13,9 @@ class HistoryRepository(private val dao: HistoryDao) {
 
     fun observeCount(): Flow<Int> = dao.observeCount()
 
-    suspend fun add(content: String, format: String, type: String): HistorySaveResult {
+    suspend fun add(content: String, format: String, type: String, business: Boolean = false): HistorySaveResult {
         if (!HistoryPrivacyPolicy.canStore(content, format)) return HistorySaveResult.SENSITIVE_SKIPPED
-        return if (dao.insertUnlessConsecutiveDuplicate(HistoryItem(content = content, format = format, type = type))) {
+        return if (dao.insertUnlessConsecutiveDuplicate(HistoryItem(content = content, format = format, type = type, business = business))) {
             HistorySaveResult.SAVED
         } else {
             HistorySaveResult.DUPLICATE_SKIPPED
@@ -32,6 +32,11 @@ class HistoryRepository(private val dao: HistoryDao) {
     suspend fun update(item: HistoryItem) = dao.update(item)
     suspend fun delete(item: HistoryItem) = dao.delete(item)
     suspend fun clear() = dao.clearHistory()
+
+    suspend fun prune(days: Int, limit: Int) {
+        val cutoff = if (days > 0) System.currentTimeMillis() - days * 86_400_000L else null
+        dao.prune(cutoff, limit)
+    }
 }
 
 enum class HistorySaveResult {
@@ -46,7 +51,9 @@ object HistoryPrivacyPolicy {
         QrPayloadType.VCARD,
         QrPayloadType.EMAIL,
         QrPayloadType.TELEPHONE,
-        QrPayloadType.SMS
+        QrPayloadType.SMS,
+        QrPayloadType.UPI,
+        QrPayloadType.CALENDAR
     )
 
     fun canStore(content: String, format: String): Boolean =

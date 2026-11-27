@@ -26,12 +26,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BusinessCenter
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +59,9 @@ import com.google.zxing.MultiFormatWriter
 import com.google.zxing.WriterException
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.ritikqrscanner.app.domain.qr.*
+import com.ritikqrscanner.app.data.SettingsManager
+import com.ritikqrscanner.app.studio.BrandKit
+import com.ritikqrscanner.app.studio.QrStudio
 import com.ritikqrscanner.app.ui.PrivacyPill
 import com.ritikqrscanner.app.ui.ScreenHeader
 import com.ritikqrscanner.app.viewmodel.MainViewModel
@@ -74,9 +80,23 @@ private const val SHARE_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1_000L
 @Composable
 fun GeneratorScreen(viewModel: MainViewModel = viewModel()) {
     val context = LocalContext.current
+    val settings = remember(context) { SettingsManager(context) }
+    val scope = rememberCoroutineScope()
+    val businessMode by settings.businessModeFlow.collectAsState(initial = null)
+    val holder = rememberSaveableStateHolder()
+    val business = businessMode ?: return
+    holder.SaveableStateProvider(if (business) "business" else "personal") {
+        GeneratorWorkspace(viewModel, business) { scope.launch { settings.setBusinessMode(it) } }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GeneratorWorkspace(viewModel: MainViewModel, business: Boolean, selectBusiness: (Boolean) -> Unit) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val types = listOf(
+    val individualTypes = listOf(
         "Smart" to stringResource(R.string.mode_smart),
         "Text" to stringResource(R.string.mode_text),
         "URL" to stringResource(R.string.mode_url),
@@ -86,10 +106,34 @@ fun GeneratorScreen(viewModel: MainViewModel = viewModel()) {
         "Email" to stringResource(R.string.mode_email),
         "Phone" to stringResource(R.string.mode_phone),
         "SMS" to stringResource(R.string.mode_sms),
-        "Contact Card" to stringResource(R.string.mode_contact_card)
+        "Contact Card" to stringResource(R.string.mode_contact_card),
+        "UPI" to "UPI payment",
+        "Calendar" to "Calendar event",
+        "Social" to "Social profile"
     )
+    val businessTypes = listOf(
+        "Smart" to stringResource(R.string.mode_smart),
+        "URL" to stringResource(R.string.business_mode_website),
+        "WiFi" to stringResource(R.string.business_mode_guest_wifi),
+        "Contact" to stringResource(R.string.business_mode_team_contact),
+        "BusinessCard" to stringResource(R.string.business_mode_company_card),
+        "Text" to stringResource(R.string.business_mode_campaign),
+        "UPI" to "Merchant payment",
+        "Menu" to "Menu",
+        "Review" to "Review",
+        "Feedback" to "Feedback",
+        "Social" to "Link hub",
+        "App" to "App download",
+        "Ticket" to "Event check-in",
+        "UTM" to "Campaign URL",
+        "Inventory" to "Inventory"
+    )
+    val types = if (business) businessTypes else individualTypes
+    var formValues by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
 
     var selectedType by rememberSaveable { mutableStateOf("Smart") }
+    val specialForm = specialGeneratorForm(selectedType, business)
+    val specialPayload = specialForm?.build(formValues)
     var smartInput by rememberSaveable { mutableStateOf("") }
     var textInput by rememberSaveable { mutableStateOf("") }
     var urlInput by rememberSaveable { mutableStateOf("") }
@@ -117,8 +161,9 @@ fun GeneratorScreen(viewModel: MainViewModel = viewModel()) {
     var allLocation by rememberSaveable { mutableStateOf("") }
     var allNotes by rememberSaveable { mutableStateOf("") }
 
-    var foregroundArgb by rememberSaveable { mutableIntStateOf(Color.Black.toArgb()) }
-    var backgroundArgb by rememberSaveable { mutableIntStateOf(Color.White.toArgb()) }
+    var brand by remember { mutableStateOf(if (business) BrandKit.load(context) else null) }
+    var foregroundArgb by rememberSaveable { mutableIntStateOf(brand?.foreground ?: Color.Black.toArgb()) }
+    var backgroundArgb by rememberSaveable { mutableIntStateOf(brand?.background ?: Color.White.toArgb()) }
     val foregroundColor = Color(foregroundArgb)
     val backgroundColor = Color(backgroundArgb)
     val foregroundPresets = remember { listOf(Color.Black, Color(0xFF1A237E), Color(0xFF006494), Color(0xFF1B5E20), Color(0xFF4A148C), Color(0xFFBF360C), Color(0xFF37474F)) }
@@ -178,7 +223,7 @@ fun GeneratorScreen(viewModel: MainViewModel = viewModel()) {
                 if (allNotes.isNotEmpty()) add(allNotes)
             }.joinToString("\n")
         )
-        else -> QrPayload.PlainText("")
+        else -> specialPayload ?: QrPayload.PlainText("")
     }
     val validation = QrPayloadValidator.validate(payload)
     val encodedContent = if (validation.isValid) QrPayloadEncoder.encode(payload) else ""
@@ -195,10 +240,19 @@ fun GeneratorScreen(viewModel: MainViewModel = viewModel()) {
         terms.any { term -> error.contains(term, ignoreCase = true) }
     }?.let { localizedDomainMessage(context, it) }
 
+    var studioExpanded by rememberSaveable { mutableStateOf(business) }
+    suspend fun renderQr(content: String, foreground: Int, background: Int): Bitmap {
+        val kit = brand ?: return generateQrBitmap(content, foreground, background)
+        return withContext(Dispatchers.Default) {
+            QrStudio.render(content, foreground, background, kit.rounded, kit.logo, "QR only", "",
+                correction = ErrorCorrectionLevel.valueOf(kit.correction), roundedCorners = kit.corners)
+        }
+    }
+
     LaunchedEffect(lastGeneratedContent, lastGeneratedForeground, lastGeneratedBackground) {
         val savedContent = lastGeneratedContent ?: return@LaunchedEffect
         if (qrBitmap == null) {
-            runCatching { generateQrBitmap(savedContent, lastGeneratedForeground, lastGeneratedBackground) }
+            runCatching { renderQr(savedContent, lastGeneratedForeground, lastGeneratedBackground) }
                 .onSuccess { qrBitmap = it }
         }
     }
@@ -217,6 +271,29 @@ fun GeneratorScreen(viewModel: MainViewModel = viewModel()) {
                 label = stringResource(R.string.privacy_on_device),
                 modifier = Modifier.align(Alignment.Start).padding(top = 10.dp)
             )
+            Spacer(Modifier.height(18.dp))
+            WorkspaceChooser(
+                businessSelected = business,
+                onSelectIndividual = { selectBusiness(false) },
+                onSelectBusiness = { selectBusiness(true) }
+            )
+            if (business) {
+                Spacer(Modifier.height(12.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .55f)
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.business_workspace_title), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            stringResource(R.string.business_workspace_description),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(20.dp))
             Text(
                 stringResource(R.string.create_choose_type),
@@ -231,7 +308,14 @@ fun GeneratorScreen(viewModel: MainViewModel = viewModel()) {
                 items(types) { (type, label) ->
                     FilterChip(
                         selected = selectedType == type,
-                        onClick = { selectedType = type; qrBitmap = null; lastGeneratedContent = null },
+                        onClick = {
+                            if (type != selectedType) {
+                                selectedType = type
+                                formValues = arrayListOf()
+                                qrBitmap = null
+                                lastGeneratedContent = null
+                            }
+                        },
                         label = { Text(label) },
                         leadingIcon = if (type == "Smart") {
                             { Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp)) }
@@ -241,7 +325,26 @@ fun GeneratorScreen(viewModel: MainViewModel = viewModel()) {
             }
             Spacer(Modifier.height(16.dp))
 
+            if (selectedType == "Inventory") {
+                InventoryPanel { value, format -> viewModel.addHistoryItem(value, format, "Generated", true) }
+                return@Column
+            }
+
             when (selectedType) {
+                "UPI", "Calendar", "Social", "Menu", "Review", "Feedback", "App", "Ticket", "UTM", "BusinessCard" ->
+                    specialForm?.let { form ->
+                        form.fields.forEachIndexed { index, label ->
+                            if (index > 0) FieldSpacer()
+                            GeneratorField(formValues.getOrElse(index) { "" }, { value ->
+                                formValues = ArrayList(List(form.fields.size) { i ->
+                                    if (i == index) value else formValues.getOrElse(i) { "" }
+                                })
+                                qrBitmap = null
+                                lastGeneratedContent = null
+                            }, label, singleLine = true)
+                        }
+                        validation.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
                 "Smart" -> {
                     GeneratorField(smartInput, { smartInput = it }, stringResource(R.string.smart_input_label), localizedDomainMessage(context, validation.message))
                     if (smartInput.isNotBlank()) Text(
@@ -357,6 +460,40 @@ fun GeneratorScreen(viewModel: MainViewModel = viewModel()) {
                 Spacer(Modifier.height(8.dp))
                 Text(localizedDomainMessage(context, it) ?: it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
+            if (business) {
+                val fields = when (selectedType) {
+                    "Smart" -> listOf(smartInput)
+                    "URL" -> listOf(urlInput)
+                    "Text" -> listOf(textInput)
+                    "WiFi" -> listOf(ssidInput, passwordInput, wifiType)
+                    "Contact" -> listOf(nameInput, phoneInput, emailInput)
+                    else -> formValues
+                }
+                BusinessTemplatePanel(selectedType, fields, validation.isValid && payloadError == null) { saved ->
+                    fun field(index: Int) = saved.values.getOrElse(index) { "" }
+                    if (businessTypes.any { it.first == saved.type }) {
+                        selectedType = saved.type
+                        when (saved.type) {
+                            "Smart" -> smartInput = field(0)
+                            "URL" -> urlInput = field(0)
+                            "Text" -> textInput = field(0)
+                            "WiFi" -> {
+                                ssidInput = field(0)
+                                passwordInput = field(1)
+                                wifiType = field(2).takeIf { candidate -> wifiTypeLabels.any { it.first == candidate } } ?: "WPA2"
+                            }
+                            "Contact" -> {
+                                nameInput = field(0)
+                                phoneInput = field(1)
+                                emailInput = field(2)
+                            }
+                            else -> formValues = ArrayList(saved.values)
+                        }
+                        qrBitmap = null
+                        lastGeneratedContent = null
+                    }
+                }
+            }
             Spacer(Modifier.height(16.dp))
             QrReadinessCard(
                 isValid = validation.isValid && payloadError == null,
@@ -380,7 +517,18 @@ fun GeneratorScreen(viewModel: MainViewModel = viewModel()) {
                 }
                 Spacer(Modifier.height(12.dp))
             }
-            StudioPanel(encodedContent, foregroundArgb, backgroundArgb, validation.isValid && payloadError == null && colorAssessment.isReliable) { content -> viewModel.addHistoryItem(content, "QR_CODE", "Generated") }
+            TextButton(onClick = { studioExpanded = !studioExpanded }) {
+                Text(if (studioExpanded) "Hide design studio" else "Open design studio")
+            }
+            if (studioExpanded) StudioPanel(
+                encodedContent,
+                foregroundArgb,
+                backgroundArgb,
+                validation.isValid && payloadError == null && colorAssessment.isReliable,
+                businessMode = business,
+                brandKit = brand,
+                onBrandChanged = { brand = it; qrBitmap = null; lastGeneratedContent = null }
+            ) { content -> viewModel.addHistoryItem(content, "QR_CODE", "Generated", business) }
             Spacer(Modifier.height(16.dp))
             Button(
                 enabled = canGenerate,
@@ -389,12 +537,12 @@ fun GeneratorScreen(viewModel: MainViewModel = viewModel()) {
                     operationError = null
                     scope.launch {
                         try {
-                            val bitmap = generateQrBitmap(encodedContent, foregroundArgb, backgroundArgb)
+                            val bitmap = renderQr(encodedContent, foregroundArgb, backgroundArgb)
                             qrBitmap = bitmap
                             lastGeneratedContent = encodedContent
                             lastGeneratedForeground = foregroundArgb
                             lastGeneratedBackground = backgroundArgb
-                            viewModel.addHistoryItem(encodedContent, "QR_CODE", "Generated")
+                            viewModel.addHistoryItem(encodedContent, "QR_CODE", "Generated", business)
                         } catch (error: Exception) {
                             operationError = if (error is QrContentTooLargeException) {
                                 context.getString(R.string.qr_content_too_large)
@@ -488,6 +636,59 @@ fun GeneratorScreen(viewModel: MainViewModel = viewModel()) {
                 }
                 Spacer(Modifier.height(16.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceChooser(
+    businessSelected: Boolean,
+    onSelectIndividual: () -> Unit,
+    onSelectBusiness: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.workspace_choose), style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            WorkspaceButton(
+                selected = !businessSelected,
+                title = stringResource(R.string.workspace_individual),
+                subtitle = stringResource(R.string.workspace_individual_description),
+                icon = Icons.Default.Person,
+                onClick = onSelectIndividual,
+                modifier = Modifier.weight(1f)
+            )
+            WorkspaceButton(
+                selected = businessSelected,
+                title = stringResource(R.string.workspace_business),
+                subtitle = stringResource(R.string.workspace_business_description),
+                icon = Icons.Default.BusinessCenter,
+                onClick = onSelectBusiness,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceButton(
+    selected: Boolean,
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 118.dp).semantics { this.selected = selected },
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, contentDescription = null, tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -8,10 +8,12 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 
 /** Every exported design must decode back to the exact original payload. */
 object QrStudio {
-    fun render(content: String, foreground: Int, background: Int, rounded: Boolean, logo: Bitmap?, template: String, title: String, subtitle: String = "", aiTheme: AiQrTheme? = null): Bitmap {
+    fun render(content: String, foreground: Int, background: Int, rounded: Boolean, logo: Bitmap?, template: String, title: String, subtitle: String = "", aiTheme: AiQrTheme? = null,
+        correction: ErrorCorrectionLevel = ErrorCorrectionLevel.H, roundedCorners: Boolean = false
+    ): Bitmap {
         val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, mapOf(
             EncodeHintType.CHARACTER_SET to "UTF-8", EncodeHintType.MARGIN to 4,
-            EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H
+            EncodeHintType.ERROR_CORRECTION to correction
         ))
         val scale = maxOf(4, 768 / matrix.width)
         val size = matrix.width * scale
@@ -19,12 +21,27 @@ object QrStudio {
         val canvas = Canvas(qr)
         canvas.drawColor(background)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = foreground }
+        val finderOrigins = listOf(4 to 4, matrix.width - 11 to 4, 4 to matrix.height - 11)
         for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
             if (!matrix[x, y]) continue
             val finder = (x < 12 && y < 12) || (x >= matrix.width - 12 && y < 12) || (x < 12 && y >= matrix.height - 12)
+            if (roundedCorners && finder && finderOrigins.any { (fx, fy) -> x in fx..fx+6 && y in fy..fy+6 }) continue
             val left = (x * scale).toFloat(); val top = (y * scale).toFloat()
             if (rounded && !finder) canvas.drawRoundRect(left, top, left + scale, top + scale, scale * .4f, scale * .4f, paint)
             else canvas.drawRect(left, top, left + scale, top + scale, paint)
+        }
+        if (roundedCorners) finderOrigins.forEach { (fx, fy) ->
+            fun ring(inset: Int, color: Int, radius: Float) {
+                paint.color = color
+                canvas.drawRoundRect(
+                    ((fx + inset) * scale).toFloat(), ((fy + inset) * scale).toFloat(),
+                    ((fx + 7 - inset) * scale).toFloat(), ((fy + 7 - inset) * scale).toFloat(),
+                    radius * scale, radius * scale, paint
+                )
+            }
+            ring(0, foreground, 1f)
+            ring(1, background, .65f)
+            ring(2, foreground, .55f)
         }
         logo?.let {
             val width = size * .14f

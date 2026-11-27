@@ -20,6 +20,18 @@
     <string name="create_subtitle">Turn anything into a reliable QR code</string>
     <string name="create_choose_type">Choose a format</string>
     <string name="create_smart_recommendation">Smart mode recognizes links, contact details, and structured QR data automatically.</string>
+    <string name="workspace_choose">Choose your workspace</string>
+    <string name="workspace_individual">Personal</string>
+    <string name="workspace_individual_description">Fast personal QR codes</string>
+    <string name="workspace_business">Business</string>
+    <string name="workspace_business_description">Brand and campaign tools</string>
+    <string name="business_workspace_title">Business &amp; Enterprise workspace</string>
+    <string name="business_workspace_description">Create branded QR codes for websites, guest Wi-Fi, teams, campaigns, signs, and events. Add your company logo and keep every export scan-verified.</string>
+    <string name="business_mode_website">Website</string>
+    <string name="business_mode_guest_wifi">Guest Wi-Fi</string>
+    <string name="business_mode_team_contact">Team contact</string>
+    <string name="business_mode_company_card">Company card</string>
+    <string name="business_mode_campaign">Campaign text</string>
     <string name="qr_readiness_title">QR readiness</string>
     <string name="qr_ready">Ready to generate</string>
     <string name="qr_needs_input">Complete the highlighted fields</string>
@@ -52,7 +64,7 @@
     <string name="privacy_center_description">Scanning and QR generation happen on your device. There are no ads, trackers, or account requirements.</string>
     <string name="privacy_sensitive_note">Sensitive QR types are never added to history.</string>
     <string name="save_history">Save to history</string>
-    <string name="save_history_description">Save non-sensitive scans and generated codes. Wi-Fi, contacts, email, phone, and SMS are always excluded.</string>
+    <string name="save_history_description">Save non-sensitive scans and generated codes. Wi-Fi, contacts, email, phone, SMS, payments, and calendar events are excluded.</string>
     <string name="settings_about">About</string>
     <string name="developer">Developer</string>
     <string name="developer_name" translatable="false">Aarav Khanal</string>
@@ -208,6 +220,12 @@
     <string name="foreground_color_option">Select foreground color</string>
     <string name="background_color_option">Select background color</string>
     <string name="action_open_url">Open URL</string>
+    <string name="action_open_upi">Open UPI app</string>
+    <string name="action_add_event">Add to calendar</string>
+    <string name="no_upi_app">No UPI app is available.</string>
+    <string name="no_calendar_app">No calendar app is available.</string>
+    <string name="payload_type_upi">UPI payment</string>
+    <string name="payload_type_calendar">Calendar event</string>
     <string name="action_open_map">Open map</string>
     <string name="action_add_wifi">Add Wi-Fi network</string>
     <string name="action_create_contact">Create contact</string>

@@ -25,6 +25,11 @@ object QrPayloadEncoder {
             appendLine("N:${escape(payload.name)}")
             if (payload.phone.isNotEmpty()) appendLine("TEL:${escape(payload.phone)}")
             if (payload.email.isNotEmpty()) appendLine("EMAIL:${escape(payload.email)}")
+            payload.otherPhones.forEach { appendLine("TEL:${escape(it)}") }
+            payload.otherEmails.forEach { appendLine("EMAIL:${escape(it)}") }
+            if (payload.company.isNotEmpty()) appendLine("ORG:${escape(payload.company)}")
+            if (payload.jobTitle.isNotEmpty()) appendLine("TITLE:${escape(payload.jobTitle)}")
+            if (payload.address.isNotEmpty()) appendLine("ADR:;;${escape(payload.address)};;;;")
             if (payload.url.isNotEmpty()) appendLine("URL:${escape(payload.url)}")
             if (payload.note.isNotEmpty()) appendLine("NOTE:${escape(payload.note)}")
             append("END:VCARD")
@@ -36,6 +41,8 @@ object QrPayloadEncoder {
         }
         is QrPayload.Telephone -> "tel:${payload.number}"
         is QrPayload.Sms -> "smsto:${payload.number}:${escape(payload.message)}"
+        is QrPayload.Upi -> PaymentEventCodec.encode(payload)
+        is QrPayload.CalendarEvent -> PaymentEventCodec.encode(payload)
         is QrPayload.Unknown -> payload.rawValue
     }
 
@@ -69,10 +76,17 @@ object QrPayloadParser {
         val trimmed = candidate.trimEnd()
         val parsed = when {
             candidate.startsWith("WIFI:", ignoreCase = true) -> parseWifi(candidate)
+            candidate.startsWith("upi:", ignoreCase = true) -> PaymentEventCodec.parseUpi(trimmed)
+            candidate.startsWith("BEGIN:VEVENT", ignoreCase = true) ||
+                candidate.startsWith("BEGIN:VCALENDAR", ignoreCase = true) -> PaymentEventCodec.parseEvent(trimmed)
             candidate.startsWith("geo:", ignoreCase = true) -> parseGeo(candidate)
             candidate.startsWith("BEGIN:VCARD", ignoreCase = true) -> parseVCard(candidate)
             candidate.startsWith("MATMSG:", ignoreCase = true) -> parseMatMsg(candidate)
-            candidate.startsWith("mailto:", ignoreCase = true) -> parseMailTo(candidate)
+            candidate.startsWith("mailto:", ignoreCase = true) -> try {
+                parseMailTo(candidate)
+            } catch (_: IllegalArgumentException) {
+                QrPayload.Email("")
+            }
             candidate.startsWith("tel:", ignoreCase = true) -> QrPayload.Telephone(candidate.substringAfter(':'))
             candidate.startsWith("smsto:", ignoreCase = true) || candidate.startsWith("sms:", ignoreCase = true) -> parseSms(candidate)
             isHttpUrl(trimmed) || looksLikeWebAddress(trimmed) -> QrPayload.Url(QrPayloadEncoder.normalizeUrl(trimmed))
@@ -105,20 +119,23 @@ object QrPayloadParser {
     }
 
     private fun parseVCard(value: String): QrPayload.VCard {
-        val fields = mutableMapOf<String, String>()
-        value.lineSequence().drop(1).forEach { line ->
+        val fields = mutableMapOf<String, MutableList<String>>()
+        value.replace(Regex("\\r?\\n[ \\t]"), "").lineSequence().drop(1)
+            .takeWhile { !it.equals("END:VCARD", true) }.forEach { line ->
             val separator = indexOfUnescaped(line, ':')
             if (separator > 0) {
                 val key = line.substring(0, separator).substringBefore(';').uppercase()
-                if (key !in fields) fields[key] = unescape(line.substring(separator + 1))
+                fields.getOrPut(key) { mutableListOf() }.add(line.substring(separator + 1))
             }
         }
+        fun first(key: String) = unescape(fields[key]?.firstOrNull().orEmpty())
         return QrPayload.VCard(
-            name = fields["FN"] ?: fields["N"].orEmpty(),
-            phone = fields["TEL"].orEmpty(),
-            email = fields["EMAIL"].orEmpty(),
-            url = fields["URL"].orEmpty(),
-            note = fields["NOTE"].orEmpty()
+            first("FN").ifEmpty { first("N") }, first("TEL").removePrefix("tel:"),
+            first("EMAIL"), first("URL"), first("NOTE"), first("ORG"), first("TITLE"),
+            splitUnescaped(fields["ADR"]?.firstOrNull().orEmpty(), ';').map(::unescape)
+                .filter(String::isNotBlank).joinToString(", "),
+            fields["TEL"].orEmpty().drop(1).map { unescape(it).removePrefix("tel:") },
+            fields["EMAIL"].orEmpty().drop(1).map(::unescape)
         )
     }
 
@@ -265,6 +282,8 @@ object QrPayloadValidator {
                 if (payload.phone.isNotBlank() && !isValidPhone(payload.phone)) add("Enter a valid contact phone number.")
                 if (payload.email.isNotBlank() && !isValidEmail(payload.email)) add("Enter a valid contact email address.")
                 if (payload.url.isNotBlank()) addAll(validateUrl(payload.url))
+                if (payload.otherPhones.any { !isValidPhone(it) }) add("Enter valid additional phone numbers.")
+                if (payload.otherEmails.any { !isValidEmail(it) }) add("Enter valid additional email addresses.")
             }
             is QrPayload.Email -> buildList {
                 if (payload.address.isBlank()) add("Enter an email address.")
@@ -274,6 +293,8 @@ object QrPayloadValidator {
             }
             is QrPayload.Telephone -> validatePhone(payload.number)
             is QrPayload.Sms -> validatePhone(payload.number)
+            is QrPayload.Upi -> PaymentEventCodec.validate(payload)
+            is QrPayload.CalendarEvent -> PaymentEventCodec.validate(payload)
             is QrPayload.Unknown -> required(payload.rawValue, "This barcode does not contain any data.")
         }
         return QrValidationResult(errors)
@@ -284,7 +305,7 @@ object QrPayloadValidator {
         val normalized = QrPayloadEncoder.normalizeUrl(value)
         return try {
             val uri = URI(normalized)
-            if ((uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) && !uri.rawAuthority.isNullOrBlank()) {
+            if (UrlSafetyChecker.assess(uri.toString()).valid) {
                 emptyList()
             } else {
                 listOf("Enter a valid HTTP or HTTPS URL.")
@@ -334,11 +355,14 @@ object QrActionResolver {
                 payload.phone,
                 payload.email,
                 payload.url,
-                payload.note
+                payload.note, payload.company, payload.jobTitle, payload.address,
+                payload.otherPhones, payload.otherEmails
             )
             is QrPayload.Email -> QrAction.SendEmail(payload.recipients, payload.subject, payload.body)
             is QrPayload.Telephone -> QrAction.Dial(payload.number)
             is QrPayload.Sms -> QrAction.SendSms(payload.number, payload.message)
+            is QrPayload.Upi -> QrAction.OpenPayment(QrPayloadEncoder.encode(payload))
+            is QrPayload.CalendarEvent -> QrAction.AddEvent(payload)
             is QrPayload.PlainText, is QrPayload.Unknown -> QrAction.None
         }
     }

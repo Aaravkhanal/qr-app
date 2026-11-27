@@ -7,6 +7,33 @@ import org.junit.Test
 
 class QrPayloadCodecTest {
     @Test
+    fun paymentFieldsRoundTripAndDuplicatesAreRejected() {
+        val payment = QrPayload.Upi("merchant@bank", "Cafe & Co", "10.50", "Order + one", "INV42")
+        val wire = QrPayloadEncoder.encode(payment)
+        val parsed = QrPayloadParser.parse(wire) as QrPayload.Upi
+        assertEquals(payment, parsed.copy(scannedUri = null))
+        assertEquals(QrAction.OpenPayment(wire), QrActionResolver.resolve(parsed))
+        assertEquals(QrAction.None, QrActionResolver.resolve(QrPayloadParser.parse("$wire&PA=other@bank")))
+        assertFalse(QrPayloadValidator.validate(payment.copy(amount = "1e5")).isValid)
+    }
+
+    @Test
+    fun calendarEventRoundTripsAndRejectsInvalidDates() {
+        val event = QrPayload.CalendarEvent("Open Day; East", "20261210T093000", "20261210T100000",
+            "New Delhi, India", "Bring ID\nCheck in at reception", "Asia/Kolkata", "Asia/Kolkata")
+        assertEquals(event, QrPayloadParser.parse(QrPayloadEncoder.encode(event)))
+        assertEquals(QrAction.AddEvent(event), QrActionResolver.resolve(event))
+        assertFalse(QrPayloadValidator.validate(event.copy(start = "20260230")).isValid)
+    }
+
+    @Test
+    fun businessContactRoundTripsMultipleEntries() {
+        val card = QrPayload.VCard("Sam", "+12025550123", "sam@example.com",
+            company = "Example Inc", jobTitle = "Engineer", address = "1 Main St; Suite 2",
+            otherPhones = listOf("+12025550124"), otherEmails = listOf("sales@example.com"))
+        assertEquals(card, QrPayloadParser.parse(QrPayloadEncoder.encode(card)))
+    }
+    @Test
     fun `generated payloads round trip with the same semantic values`() {
         val payloads = listOf(
             QrPayload.PlainText("A normal multiline value\nwith Unicode: नमस्ते 🚀"),

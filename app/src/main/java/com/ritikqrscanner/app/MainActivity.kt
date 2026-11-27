@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             val settingsManager = remember { SettingsManager(context) }
             val themeMode by settingsManager.themeModeFlow.collectAsState(initial = 2)
+            val dynamicColor by settingsManager.dynamicColorFlow.collectAsState(initial = false)
             val onboardingComplete by settingsManager.onboardingCompleteFlow.collectAsState(initial = true)
             val scope = rememberCoroutineScope()
             val isDarkTheme = when (themeMode) {
@@ -77,7 +78,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            QrAppTheme(darkTheme = isDarkTheme) {
+            QrAppTheme(darkTheme = isDarkTheme, dynamicColor = dynamicColor) {
                 ModernQRApp()
                 if (!onboardingComplete) {
                     OnboardingDialog(

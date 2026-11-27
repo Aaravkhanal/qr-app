@@ -33,7 +33,11 @@ class MainViewModel @JvmOverloads constructor(
         .stateIn(viewModelScope, SharingStarted.Lazily, 0)
 
     init {
-        viewModelScope.launch { repository.removePreviouslyStoredSensitiveEntries() }
+        viewModelScope.launch {
+            repository.removePreviouslyStoredSensitiveEntries()
+            settings.retentionDaysFlow.combine(settings.historyLimitFlow, ::Pair)
+                .distinctUntilChanged().collect { (days, limit) -> repository.prune(days, limit) }
+        }
     }
 
     fun setSearchQuery(query: String) {
@@ -44,9 +48,12 @@ class MainViewModel @JvmOverloads constructor(
         _filterType.value = filter
     }
 
-    fun addHistoryItem(content: String, format: String, type: String) =
+    fun addHistoryItem(content: String, format: String, type: String, business: Boolean? = null) =
         viewModelScope.launch {
-            if (settings.saveHistoryFlow.first()) repository.add(content, format, type)
+            if (settings.saveHistoryFlow.first()) {
+                repository.add(content, format, type, business ?: settings.businessModeFlow.first())
+                repository.prune(settings.retentionDaysFlow.first(), settings.historyLimitFlow.first())
+            }
         }
 
     fun updateHistoryItem(item: HistoryItem) =

@@ -40,4 +40,14 @@ class GeneratorUiTest {
         composeRule.onNodeWithText("Enter text").assertTextContains("rotation-safe Unicode नमस्ते")
         composeRule.onNodeWithText("Generate QR code").assertIsEnabled()
     }
+
+    @Test
+    fun businessWorkspaceShowsBusinessFormatsAndStudio() {
+        composeRule.dismissOnboardingIfShown()
+        composeRule.onNodeWithText("Create").performClick()
+        composeRule.onNodeWithText("Business").performClick()
+        composeRule.onNodeWithText("Business & Enterprise workspace").assertTextContains("Business & Enterprise workspace")
+        composeRule.onNodeWithText("Website").assertTextContains("Website")
+        composeRule.onNodeWithText("Business design studio").assertTextContains("Business design studio")
+    }
 }

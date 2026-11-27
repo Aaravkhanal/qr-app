@@ -35,7 +35,9 @@ interface HistoryDao {
     @Transaction
     suspend fun insertUnlessConsecutiveDuplicate(item: HistoryItem): Boolean {
         val latest = getMostRecent()
-        if (latest?.content == item.content && latest.format == item.format && latest.type == item.type) {
+        if (latest?.content == item.content && latest.format == item.format &&
+            latest.type == item.type && latest.business == item.business
+        ) {
             return false
         }
         insert(item)
@@ -53,4 +55,16 @@ interface HistoryDao {
 
     @Query("DELETE FROM history_table")
     suspend fun clearHistory()
+
+    @Query("DELETE FROM history_table WHERE timestamp < :cutoff")
+    suspend fun deleteBefore(cutoff: Long)
+
+    @Query("DELETE FROM history_table WHERE id NOT IN (SELECT id FROM history_table ORDER BY timestamp DESC, id DESC LIMIT :limit)")
+    suspend fun limitTo(limit: Int)
+
+    @Transaction
+    suspend fun prune(cutoff: Long?, limit: Int) {
+        if (cutoff != null) deleteBefore(cutoff)
+        if (limit > 0) limitTo(limit)
+    }
 }

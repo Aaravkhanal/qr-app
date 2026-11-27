@@ -41,6 +41,11 @@ fun SettingsScreen() {
     val soundEnabled by settingsManager.scanSoundFlow.collectAsState(initial = true)
     val saveHistoryEnabled by settingsManager.saveHistoryFlow.collectAsState(initial = true)
     val reduceMotionEnabled by settingsManager.reduceMotionFlow.collectAsState(initial = false)
+    val autoCopy by settingsManager.autoCopyFlow.collectAsState(initial = false)
+    val autoOpen by settingsManager.autoOpenFlow.collectAsState(initial = false)
+    val historyLimit by settingsManager.historyLimitFlow.collectAsState(initial = 0)
+    val retentionDays by settingsManager.retentionDaysFlow.collectAsState(initial = 0)
+    val dynamicColor by settingsManager.dynamicColorFlow.collectAsState(initial = false)
 
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
 
@@ -99,6 +104,9 @@ fun SettingsScreen() {
                 stringResource(R.string.theme_dark),
                 stringResource(R.string.theme_system)
             )
+            if (Build.VERSION.SDK_INT >= 31) SettingsToggle("Material You colors", dynamicColor) {
+                coroutineScope.launch { settingsManager.setDynamicColor(it) }
+            }
             themeOptions.forEachIndexed { index, title ->
                 Row(
                     Modifier
@@ -213,6 +221,13 @@ fun SettingsScreen() {
         Spacer(modifier = Modifier.height(8.dp))
 
         SettingsSection(title = stringResource(R.string.settings_privacy), icon = Icons.Default.Shield) {
+            HistoryLockSettings()
+            SettingsNumber("History limit", historyLimit, 10000, "entries") { limit ->
+                coroutineScope.launch { settingsManager.setHistoryLimit(limit) }
+            }
+            SettingsNumber("Auto-delete history", retentionDays, 3650, "days") { days ->
+                coroutineScope.launch { settingsManager.setRetentionDays(days) }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -237,6 +252,15 @@ fun SettingsScreen() {
                     checked = saveHistoryEnabled,
                     onCheckedChange = null
                 )
+            }
+        }
+
+        SettingsSection(title = "Scan shortcuts", icon = Icons.Default.QrCodeScanner) {
+            SettingsToggle("Auto-copy non-sensitive scans", autoCopy) {
+                coroutineScope.launch { settingsManager.setAutoCopy(it) }
+            }
+            SettingsToggle("Automatically show link review", autoOpen) {
+                coroutineScope.launch { settingsManager.setAutoOpen(it) }
             }
         }
 
@@ -329,6 +353,45 @@ fun SettingsScreen() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+}
+
+@Composable
+private fun SettingsToggle(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = change)
+        .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun SettingsNumber(label: String, current: Int, maximum: Int, unit: String, save: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var value by remember { mutableStateOf("") }
+    TextButton(onClick = { value = current.toString(); open = true }) {
+        Text("$label · ${if (current == 0) "Off" else "$current $unit"}")
+    }
+    if (open) {
+        val number = value.toIntOrNull()?.takeIf { it in 0..maximum }
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(label) },
+            text = {
+                Column {
+                    Text("Enter 0 to turn this off. The setting also applies to pinned entries.")
+                    OutlinedTextField(value, { value = it.filter(Char::isDigit).take(5) }, label = { Text(unit) },
+                        singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                        ))
+                }
+            },
+            confirmButton = { TextButton(enabled = number != null, onClick = {
+                number?.let(save)
+                open = false
+            }) { Text("Apply") } },
+            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } }
+        )
     }
 }
 

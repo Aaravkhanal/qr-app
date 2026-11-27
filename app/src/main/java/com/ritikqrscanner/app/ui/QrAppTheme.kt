@@ -5,6 +5,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.platform.LocalContext
+import android.os.Build
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -44,7 +48,7 @@ private val LightColors = lightColorScheme(
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFB5C4FF),
+    primary = Color(0xFF8EAFFF),
     onPrimary = Color(0xFF002A79),
     primaryContainer = DeepBlue,
     onPrimaryContainer = Color(0xFFDCE1FF),
@@ -54,9 +58,9 @@ private val DarkColors = darkColorScheme(
     onSecondaryContainer = Color(0xFFB7F1EA),
     tertiary = Color(0xFFE5BAD4),
     tertiaryContainer = Color(0xFF5C3C53),
-    background = Color(0xFF1B2030),
+    background = Color(0xFF0F1115),
     onBackground = Color(0xFFE3E2EC),
-    surface = Color(0xFF232938),
+    surface = Color(0xFF191D26),
     onSurface = Color(0xFFE3E2EC),
     surfaceVariant = Color(0xFF303747),
     onSurfaceVariant = Color(0xFFC6C6D0),
@@ -84,9 +88,15 @@ private val AppShapes = Shapes(
 )
 
 @Composable
-fun QrAppTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
+fun QrAppTheme(darkTheme: Boolean, dynamicColor: Boolean = false, content: @Composable () -> Unit) {
+    val context = LocalContext.current
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = when {
+            dynamicColor && Build.VERSION.SDK_INT >= 31 ->
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            darkTheme -> DarkColors
+            else -> LightColors
+        },
         typography = AppTypography,
         shapes = AppShapes,
         content = content

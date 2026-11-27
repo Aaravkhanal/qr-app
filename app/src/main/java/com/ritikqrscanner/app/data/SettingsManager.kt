@@ -16,6 +16,12 @@ class SettingsManager(private val context: Context) {
         val SAVE_HISTORY = booleanPreferencesKey("save_history")
         val ONBOARDING_COMPLETE = booleanPreferencesKey("onboarding_complete")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        val BUSINESS_MODE = booleanPreferencesKey("business_mode")
+        val AUTO_COPY = booleanPreferencesKey("auto_copy")
+        val AUTO_OPEN = booleanPreferencesKey("auto_open")
+        val HISTORY_LIMIT = intPreferencesKey("history_limit")
+        val RETENTION_DAYS = intPreferencesKey("retention_days")
+        val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
     }
 
     val themeModeFlow: Flow<Int> = context.dataStore.data.map { preferences ->
@@ -73,4 +79,22 @@ class SettingsManager(private val context: Context) {
     suspend fun setReduceMotion(enabled: Boolean) {
         context.dataStore.edit { preferences -> preferences[REDUCE_MOTION] = enabled }
     }
+
+    val businessModeFlow = context.dataStore.data.map { it[BUSINESS_MODE] ?: false }
+
+    suspend fun setBusinessMode(enabled: Boolean) {
+        context.dataStore.edit { it[BUSINESS_MODE] = enabled }
+    }
+
+    val autoCopyFlow = context.dataStore.data.map { it[AUTO_COPY] ?: false }
+    val autoOpenFlow = context.dataStore.data.map { it[AUTO_OPEN] ?: false }
+    val historyLimitFlow = context.dataStore.data.map { it[HISTORY_LIMIT] ?: 0 }
+    val retentionDaysFlow = context.dataStore.data.map { it[RETENTION_DAYS] ?: 0 }
+    val dynamicColorFlow = context.dataStore.data.map { it[DYNAMIC_COLOR] ?: false }
+
+    suspend fun setAutoCopy(enabled: Boolean) { context.dataStore.edit { it[AUTO_COPY] = enabled } }
+    suspend fun setAutoOpen(enabled: Boolean) { context.dataStore.edit { it[AUTO_OPEN] = enabled } }
+    suspend fun setHistoryLimit(limit: Int) { context.dataStore.edit { it[HISTORY_LIMIT] = limit } }
+    suspend fun setRetentionDays(days: Int) { context.dataStore.edit { it[RETENTION_DAYS] = days } }
+    suspend fun setDynamicColor(enabled: Boolean) { context.dataStore.edit { it[DYNAMIC_COLOR] = enabled } }
 }

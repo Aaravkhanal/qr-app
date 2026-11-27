@@ -13,6 +13,7 @@ import android.widget.Toast
 import com.ritikqrscanner.app.MainActivity
 import com.ritikqrscanner.app.R
 import com.ritikqrscanner.app.data.HistoryPrivacyPolicy
+import com.ritikqrscanner.app.data.HistoryLock
 import com.ritikqrscanner.app.studio.QrStudio
 import java.io.File
 
@@ -36,7 +37,15 @@ class QrWidget : AppWidgetProvider() {
         ids.forEach { File(context.filesDir, "widget-$it.png").delete(); context.getSharedPreferences("widgets", 0).edit().remove("title-$it").apply() }
     }
     companion object {
+        internal fun refresh(context: Context) {
+            val manager = AppWidgetManager.getInstance(context)
+            manager.getAppWidgetIds(ComponentName(context, QrWidget::class.java)).forEach {
+                update(context, manager, it)
+            }
+        }
+
         suspend fun pin(context: Context, content: String, title: String) {
+            if (HistoryLock.enabled(context)) return
             if (!HistoryPrivacyPolicy.canStore(content, "QR_CODE")) return
             if (Build.VERSION.SDK_INT < 26) { Toast.makeText(context, "Pinning widgets requires Android 8 or newer", Toast.LENGTH_LONG).show(); return }
             val manager = AppWidgetManager.getInstance(context)
@@ -67,6 +76,12 @@ class QrWidget : AppWidgetProvider() {
         }
         private fun update(context: Context, manager: AppWidgetManager, id: Int) {
             val views = RemoteViews(context.packageName, R.layout.qr_widget)
+            if (HistoryLock.enabled(context)) {
+                views.setTextViewText(R.id.widget_title, "QR history is locked")
+                views.setImageViewResource(R.id.widget_qr, android.R.color.transparent)
+                manager.updateAppWidget(id, views)
+                return
+            }
             views.setTextViewText(R.id.widget_title, context.getSharedPreferences("widgets", 0).getString("title-$id", "Choose a code in History"))
             val file = File(context.filesDir, "widget-$id.png")
             if (file.exists()) views.setImageViewBitmap(R.id.widget_qr, android.graphics.BitmapFactory.decodeFile(file.path))

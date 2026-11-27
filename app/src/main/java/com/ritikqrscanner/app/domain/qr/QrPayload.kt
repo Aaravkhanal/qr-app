@@ -9,6 +9,8 @@ enum class QrPayloadType {
     EMAIL,
     TELEPHONE,
     SMS,
+    UPI,
+    CALENDAR,
     UNKNOWN
 }
 
@@ -41,7 +43,12 @@ sealed interface QrPayload {
         val phone: String = "",
         val email: String = "",
         val url: String = "",
-        val note: String = ""
+        val note: String = "",
+        val company: String = "",
+        val jobTitle: String = "",
+        val address: String = "",
+        val otherPhones: List<String> = emptyList(),
+        val otherEmails: List<String> = emptyList()
     ) : QrPayload {
         override val type = QrPayloadType.VCARD
     }
@@ -63,6 +70,30 @@ sealed interface QrPayload {
 
     data class Sms(val number: String, val message: String = "") : QrPayload {
         override val type = QrPayloadType.SMS
+    }
+
+    data class Upi(
+        val id: String,
+        val payee: String = "",
+        val amount: String = "",
+        val note: String = "",
+        val reference: String = "",
+        val currency: String = "INR",
+        val scannedUri: String? = null
+    ) : QrPayload {
+        override val type = QrPayloadType.UPI
+    }
+
+    data class CalendarEvent(
+        val title: String,
+        val start: String,
+        val end: String = "",
+        val location: String = "",
+        val description: String = "",
+        val startTimeZone: String = "",
+        val endTimeZone: String = ""
+    ) : QrPayload {
+        override val type = QrPayloadType.CALENDAR
     }
 
     /** A non-QR barcode whose content does not map to a supported QR payload. */
@@ -108,10 +139,17 @@ sealed interface QrAction {
         val phone: String,
         val email: String,
         val url: String,
-        val note: String
+        val note: String,
+        val company: String = "",
+        val jobTitle: String = "",
+        val address: String = "",
+        val otherPhones: List<String> = emptyList(),
+        val otherEmails: List<String> = emptyList()
     ) : QrAction
     data class SendEmail(val recipients: List<String>, val subject: String, val body: String) : QrAction
     data class Dial(val number: String) : QrAction
     data class SendSms(val number: String, val message: String) : QrAction
+    data class OpenPayment(val uri: String) : QrAction
+    data class AddEvent(val event: QrPayload.CalendarEvent) : QrAction
     data object None : QrAction
 }

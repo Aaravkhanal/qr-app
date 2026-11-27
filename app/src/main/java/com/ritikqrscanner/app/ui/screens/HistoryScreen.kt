@@ -43,18 +43,56 @@ import com.ritikqrscanner.app.R
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.ritikqrscanner.app.data.LocalCsv
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(viewModel: MainViewModel = viewModel()) {
+    val context = LocalContext.current
+    val lockedHistory = com.ritikqrscanner.app.data.HistoryLock.enabled(context)
+    var unlocked by remember { mutableStateOf(false) }
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) unlocked = false
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(context, lockedHistory) {
+        val window = (context as? android.app.Activity)?.window
+        val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        val add = lockedHistory && window != null && window.attributes.flags and flag == 0
+        if (add) window?.addFlags(flag)
+        onDispose { if (add) window?.clearFlags(flag) }
+    }
+    if (lockedHistory && !unlocked) {
+        UnlockHistory { unlocked = true }
+    } else {
+        HistoryContents(viewModel)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HistoryContents(viewModel: MainViewModel) {
+    val exportContext = LocalContext.current
+    val exportScope = rememberCoroutineScope()
+    var exportMessage by remember { mutableStateOf("") }
     val historyItems by viewModel.history.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val filterType by viewModel.filterType.collectAsState()
     val historyCount by viewModel.historyCount.collectAsState()
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var selectedCollection by rememberSaveable { mutableStateOf("All folders") }
+    var selectedWorkspace by rememberSaveable { mutableStateOf("All spaces") }
     var editing by remember { mutableStateOf<HistoryItem?>(null) }
-    val visibleItems = historyItems.filter { selectedCollection == "All folders" || it.collection == selectedCollection }
+    val visibleItems = historyItems.filter {
+        (selectedCollection == "All folders" || it.collection == selectedCollection) &&
+            (selectedWorkspace == "All spaces" || it.business == (selectedWorkspace == "Business"))
+    }
     var pendingDelete by remember { mutableStateOf<HistoryItem?>(null) }
     val filterOptions = listOf(
         "All" to stringResource(R.string.history_filter_all),
@@ -113,6 +151,40 @@ fun HistoryScreen(viewModel: MainViewModel = viewModel()) {
             }
         }
         Spacer(Modifier.height(8.dp))
+        if (visibleItems.isNotEmpty()) TextButton(onClick = {
+            val selection = visibleItems
+            exportScope.launch {
+                runCatching {
+                    val file = withContext(Dispatchers.IO) {
+                        val folder = java.io.File(exportContext.cacheDir, "qr_share").apply { mkdirs() }
+                        java.io.File.createTempFile("qr-history-", ".csv", folder).also { target ->
+                            target.bufferedWriter(Charsets.UTF_8).use { writer ->
+                                writer.appendLine("content,format,activity,workspace,timestamp,pinned,name,folder")
+                                selection.forEach { item ->
+                                    writer.appendLine(listOf(item.content, item.format, item.type,
+                                        if (item.business) "Business" else "Personal", item.timestamp.toString(),
+                                        item.isPinned.toString(), item.name, item.collection).joinToString(",", transform = LocalCsv::cell))
+                                }
+                            }
+                        }
+                    }
+                    val uri = androidx.core.content.FileProvider.getUriForFile(exportContext, "${exportContext.packageName}.provider", file)
+                    exportContext.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/csv"
+                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                        clipData = android.content.ClipData.newRawUri("History", uri)
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }, "Export visible history"))
+                }.onFailure { exportMessage = "Could not export history." }
+            }
+        }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("Export visible history as CSV") }
+        if (exportMessage.isNotEmpty()) Text(exportMessage, Modifier.padding(horizontal = 16.dp))
+
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(listOf("All spaces", "Personal", "Business")) { workspace ->
+                FilterChip(selected = selectedWorkspace == workspace, onClick = { selectedWorkspace = workspace }, label = { Text(workspace) })
+            }
+        }
 
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(listOf("All folders") + historyItems.map { it.collection }.filter { it.isNotBlank() }.distinct().sorted()) { folder ->
@@ -121,14 +193,16 @@ fun HistoryScreen(viewModel: MainViewModel = viewModel()) {
         }
         if (visibleItems.isEmpty()) {
             val hasSearch = searchQuery.isNotBlank()
-            val isFiltered = filterType != "All"
+            val isFiltered = filterType != "All" || selectedWorkspace != "All spaces" || selectedCollection != "All folders"
+            val activeFilter = if (selectedWorkspace != "All spaces") selectedWorkspace
+                else if (selectedCollection != "All folders") selectedCollection else filterType
             val emptyTitle = when {
                 hasSearch -> stringResource(R.string.history_no_match)
-                isFiltered -> stringResource(R.string.history_no_filter_items, filterType.lowercase())
+                isFiltered -> stringResource(R.string.history_no_filter_items, activeFilter)
                 else -> stringResource(R.string.history_empty)
             }
             val emptyDescription = when {
-                hasSearch && isFiltered -> stringResource(R.string.history_no_filter_match, filterType)
+                hasSearch && isFiltered -> stringResource(R.string.history_no_filter_match, activeFilter)
                 hasSearch -> stringResource(R.string.history_try_search)
                 isFiltered -> stringResource(R.string.history_choose_filter)
                 else -> stringResource(R.string.history_empty_description)
@@ -167,12 +241,22 @@ fun HistoryScreen(viewModel: MainViewModel = viewModel()) {
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(visibleItems, key = { it.id }) { item ->
-                    HistoryItemCard(
-                        item = item,
-                        onEdit = { editing = item },
-                        onPin = { viewModel.updateHistoryItem(item.copy(isPinned = !item.isPinned)) },
-                        onDelete = { pendingDelete = item }
-                    )
+                    val swipe = rememberDismissState(confirmValueChange = { value ->
+                        if (value == DismissValue.DismissedToStart) pendingDelete = item
+                        false
+                    })
+                    SwipeToDismiss(swipe, directions = setOf(DismissDirection.EndToStart), background = {
+                        Box(Modifier.fillMaxSize().padding(end = 20.dp), contentAlignment = Alignment.CenterEnd) {
+                            Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        }
+                    }, dismissContent = {
+                        HistoryItemCard(
+                            item = item,
+                            onEdit = { editing = item },
+                            onPin = { viewModel.updateHistoryItem(item.copy(isPinned = !item.isPinned)) },
+                            onDelete = { pendingDelete = item }
+                        )
+                    })
                 }
             }
         }
@@ -268,6 +352,12 @@ private fun HistoryItemCard(
         Column(modifier = Modifier.padding(14.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        HistoryBadge(
+                            text = stringResource(if (item.business) R.string.workspace_business else R.string.workspace_individual),
+                            containerColor = MaterialTheme.colorScheme.surface
+                        )
+                    }
                     item {
                         HistoryBadge(
                             text = stringResource(if (item.type == "Scanned") R.string.history_type_scanned else R.string.history_type_generated),

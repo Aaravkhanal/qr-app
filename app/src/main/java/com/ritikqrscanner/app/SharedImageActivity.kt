@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.ritikqrscanner.app.domain.qr.QrPayloadParser
 import com.ritikqrscanner.app.domain.qr.QrActionResolver
 import com.ritikqrscanner.app.ui.launchQrAction
+import com.ritikqrscanner.app.ui.label
 import kotlinx.coroutines.flow.first
 
 class SharedImageActivity : ComponentActivity() {
@@ -24,8 +25,9 @@ class SharedImageActivity : ComponentActivity() {
         setContent {
             val settings = remember { com.ritikqrscanner.app.data.SettingsManager(this@SharedImageActivity) }
             val theme by settings.themeModeFlow.collectAsState(initial = 2)
+            val dynamicColor by settings.dynamicColorFlow.collectAsState(initial = false)
             val dark = when (theme) { 0 -> false; 1 -> true; else -> androidx.compose.foundation.isSystemInDarkTheme() }
-            com.ritikqrscanner.app.ui.QrAppTheme(dark) {
+            com.ritikqrscanner.app.ui.QrAppTheme(dark, dynamicColor) {
                 var results by remember { mutableStateOf<List<com.google.zxing.Result>>(emptyList()) }
                 var message by remember { mutableStateOf("Scanning image…") }
                 LaunchedEffect(uri) {
@@ -36,7 +38,9 @@ class SharedImageActivity : ComponentActivity() {
                         val settings = com.ritikqrscanner.app.data.SettingsManager(this@SharedImageActivity)
                         if (settings.saveHistoryFlow.first()) {
                             val repository = com.ritikqrscanner.app.data.HistoryRepository(com.ritikqrscanner.app.data.AppDatabase.getDatabase(this@SharedImageActivity).historyDao())
-                            results.forEach { repository.add(it.text, it.barcodeFormat.name, "Scanned") }
+                            val business = settings.businessModeFlow.first()
+                            results.forEach { repository.add(it.text, it.barcodeFormat.name, "Scanned", business) }
+                            repository.prune(settings.retentionDaysFlow.first(), settings.historyLimitFlow.first())
                         }
                     } catch (e: Exception) { message = e.message ?: "Could not scan this image" }
                 }
@@ -49,8 +53,16 @@ class SharedImageActivity : ComponentActivity() {
                                 Text(result.barcodeFormat.name, style = MaterialTheme.typography.labelMedium)
                                 Text(result.text)
                                 TextButton(onClick = { (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("QR result", result.text)) }) { Text("Copy") }
+                                TextButton(onClick = {
+                                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, result.text)
+                                    }, "Share scanned result"))
+                                }) { Text("Share") }
                                 val action = QrActionResolver.resolve(QrPayloadParser.parse(result.text, result.barcodeFormat.name))
-                                if (action != com.ritikqrscanner.app.domain.qr.QrAction.None) TextButton(onClick = { message = launchQrAction(this@SharedImageActivity, action) ?: "Opened" }) { Text("Open result") }
+                                if (action != com.ritikqrscanner.app.domain.qr.QrAction.None) TextButton(onClick = {
+                                    launchQrAction(this@SharedImageActivity, action)?.let { message = it }
+                                }) { Text(action.label(this@SharedImageActivity)) }
                             } }
                         }
                         Button(onClick = { finish() }) { Text("Done") }

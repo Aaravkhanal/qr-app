@@ -55,6 +55,7 @@ import com.ritikqrscanner.app.data.SettingsManager
 import com.ritikqrscanner.app.domain.qr.QrAction
 import com.ritikqrscanner.app.domain.qr.QrActionResolver
 import com.ritikqrscanner.app.domain.qr.QrPayloadParser
+import com.ritikqrscanner.app.domain.qr.QrPayload
 import com.ritikqrscanner.app.domain.qr.QrPayloadType
 import com.ritikqrscanner.app.scanner.GalleryDecodeException
 import com.ritikqrscanner.app.scanner.ScanFeedback
@@ -79,6 +80,10 @@ fun ScannerScreen(viewModel: MainViewModel = viewModel()) {
     val hapticEnabled by settingsManager.hapticFeedbackFlow.collectAsState(initial = true)
     val soundEnabled by settingsManager.scanSoundFlow.collectAsState(initial = true)
     val reduceMotion by settingsManager.reduceMotionFlow.collectAsState(initial = false)
+    val autoCopy by settingsManager.autoCopyFlow.collectAsState(initial = false)
+    val autoOpen by settingsManager.autoOpenFlow.collectAsState(initial = false)
+    val currentAutoCopy by rememberUpdatedState(autoCopy)
+    val currentAutoOpen by rememberUpdatedState(autoOpen)
     val currentHapticEnabled by rememberUpdatedState(hapticEnabled)
     val currentSoundEnabled by rememberUpdatedState(soundEnabled)
     val feedback = remember { ScanFeedback(context) }
@@ -132,6 +137,22 @@ fun ScannerScreen(viewModel: MainViewModel = viewModel()) {
         galleryError = null
         viewModel.addHistoryItem(value, format, "Scanned")
         feedback.confirm(currentSoundEnabled, currentHapticEnabled)
+        val payload = QrPayloadParser.parse(value, format)
+        if (currentAutoCopy && com.ritikqrscanner.app.data.HistoryPrivacyPolicy.canStore(value, format)) {
+            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("QR result", value))
+        }
+        if (currentAutoOpen && payload.type == com.ritikqrscanner.app.domain.qr.QrPayloadType.URL) {
+            launchQrAction(context, QrActionResolver.resolve(payload))?.let { message ->
+                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun reviewResult(result: com.google.zxing.Result) {
+        if (scannedResult != null) return
+        choices = choices.filterNot { it.barcodeFormat == result.barcodeFormat && it.text == result.text }
+        acceptResult(result.text, result.barcodeFormat.name)
     }
 
     fun armCamera() {
@@ -139,7 +160,11 @@ fun ScannerScreen(viewModel: MainViewModel = viewModel()) {
         if ((!multipleMode && choices.isNotEmpty()) || !hasCameraPermission || !lifecycleResumed || scannedResult != null || isGalleryDecoding || selectedCameraId < 0) return
         try {
             view.pause()
-            view.cameraSettings = CameraSettings().apply { requestedCameraId = selectedCameraId }
+            view.cameraSettings = CameraSettings().apply {
+                requestedCameraId = selectedCameraId
+                isAutoFocusEnabled = true
+                isContinuousFocusEnabled = true
+            }
             view.barcodeView.decoderFactory = if (multipleMode) {
                 com.journeyapps.barcodescanner.DecoderFactory { hints ->
                     object : com.journeyapps.barcodescanner.Decoder(com.google.zxing.MultiFormatReader()) {
@@ -148,9 +173,13 @@ fun ScannerScreen(viewModel: MainViewModel = viewModel()) {
                                 val results = com.google.zxing.multi.GenericMultipleBarcodeReader(com.google.zxing.MultiFormatReader()).decodeMultiple(
                                     com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source)), hints
                                 ).toList()
-                                view.post { if (multipleMode && scannedResult == null) choices = (choices + results).distinctBy { it.text }.take(20) }
+                                view.post {
+                                    if (multipleMode && scannedResult == null) {
+                                        choices = (choices + results).distinctBy { it.barcodeFormat to it.text }.take(20)
+                                    }
+                                }
                                 results.firstOrNull()
-                            } catch (_: Exception) { null }
+                            } catch (_: com.google.zxing.ReaderException) { super.decode(source) }
                         }
                     }
                 }
@@ -158,7 +187,9 @@ fun ScannerScreen(viewModel: MainViewModel = viewModel()) {
             view.resume()
             if (multipleMode) view.decodeContinuous(object : com.journeyapps.barcodescanner.BarcodeCallback {
                 override fun barcodeResult(result: com.journeyapps.barcodescanner.BarcodeResult) {
-                    if (choices.size < 20 && choices.none { it.text == result.text }) choices = choices + com.google.zxing.Result(result.text, null, null, result.barcodeFormat)
+                    if (choices.size < 20 && choices.none { it.text == result.text && it.barcodeFormat == result.barcodeFormat }) {
+                        choices = choices + com.google.zxing.Result(result.text, null, null, result.barcodeFormat)
+                    }
                 }
             }) else view.decodeSingle { result -> acceptResult(result.text, result.barcodeFormat.name) }
         } catch (error: RuntimeException) {
@@ -255,10 +286,20 @@ fun ScannerScreen(viewModel: MainViewModel = viewModel()) {
             }
             Text("Pinch to zoom • tap to focus (when supported)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
             if (choices.isNotEmpty()) {
+                if (multipleMode) {
+                    androidx.compose.material3.TextButton(onClick = {
+                        val batch = choices
+                        choices = emptyList()
+                        multipleMode = false
+                        scope.launch {
+                            batch.forEach { viewModel.addHistoryItem(it.text, it.barcodeFormat.name, "Scanned").join() }
+                        }
+                    }) { Text("Finish batch (${choices.size})") }
+                }
                 androidx.compose.foundation.lazy.LazyRow {
                     items(choices.size) { index ->
                         val result = choices[index]
-                        androidx.compose.material3.TextButton(onClick = { choices = emptyList(); acceptResult(result.text, result.barcodeFormat.name) }) { Text(result.text.take(32)) }
+                        androidx.compose.material3.TextButton(onClick = { reviewResult(result) }) { Text(result.text.take(32)) }
                     }
                 }
             }
@@ -416,7 +457,7 @@ fun ScannerScreen(viewModel: MainViewModel = viewModel()) {
             androidx.compose.material3.TextButton(onClick = { galleryLauncher.launch("image/*") }) { Text("Scan an image from Gallery") }
             galleryError?.let { Text(it, modifier = Modifier.padding(16.dp)) }
             choices.forEach { result ->
-                androidx.compose.material3.TextButton(onClick = { choices = emptyList(); acceptResult(result.text, result.barcodeFormat.name) }) { Text(result.text.take(48)) }
+                androidx.compose.material3.TextButton(onClick = { reviewResult(result) }) { Text(result.text.take(48)) }
             }
             if (scannedResult != null) ScannedResultCard(scannedResult!!, scannedFormat) { sessionGate.dismiss(); scannedResult = null }
             else Box(Modifier.weight(1f)) {
@@ -558,14 +599,7 @@ private fun ScannedResultCard(result: String, barcodeFormat: String, onDismiss: 
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
-            if (payload.type in setOf(
-                    QrPayloadType.WIFI,
-                    QrPayloadType.VCARD,
-                    QrPayloadType.EMAIL,
-                    QrPayloadType.TELEPHONE,
-                    QrPayloadType.SMS
-                )
-            ) {
+            if (!com.ritikqrscanner.app.data.HistoryPrivacyPolicy.canStore(result, barcodeFormat)) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -585,7 +619,27 @@ private fun ScannedResultCard(result: String, barcodeFormat: String, onDismiss: 
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
-            Text(result, style = MaterialTheme.typography.bodyMedium)
+            val summary = when (payload) {
+                is QrPayload.Wifi -> payload.ssid
+                is QrPayload.VCard -> listOf(payload.name, payload.company, payload.phone, payload.email)
+                    .filter(String::isNotBlank).joinToString("\n")
+                is QrPayload.Upi -> listOf(payload.payee, payload.id,
+                    payload.amount.takeIf(String::isNotBlank)?.let { "INR $it" }.orEmpty(),
+                    payload.note).filter(String::isNotBlank).joinToString("\n")
+                is QrPayload.CalendarEvent -> listOf(payload.title, payload.location, payload.description)
+                    .filter(String::isNotBlank).joinToString("\n")
+                else -> result
+            }
+            Text(summary.ifBlank { result }, style = MaterialTheme.typography.bodyMedium)
+            if (payload is QrPayload.CalendarEvent && payload.start.isNotBlank()) {
+                val eventMillis = com.ritikqrscanner.app.domain.qr.PaymentEventCodec.eventTime(payload.start, payload.startTimeZone)
+                if (eventMillis != null) {
+                    val formatter = if (payload.start.length == 8) java.text.DateFormat.getDateInstance().apply {
+                        timeZone = java.util.TimeZone.getTimeZone("UTC")
+                    } else java.text.DateFormat.getDateTimeInstance()
+                    Text(formatter.format(java.util.Date(eventMillis)), style = MaterialTheme.typography.bodySmall)
+                }
+            }
             Spacer(modifier = Modifier.height(14.dp))
 
             // Copy + Share row

@@ -1,19 +1,49 @@
 package com.ritikqrscanner.app.ui
 
 import android.content.ContentValues
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.ContactsContract
+import android.provider.CalendarContract
 import android.provider.Settings
 import androidx.core.net.toUri
 import com.ritikqrscanner.app.domain.qr.QrAction
+import com.ritikqrscanner.app.domain.qr.PaymentEventCodec
+import com.ritikqrscanner.app.domain.qr.UrlSafetyChecker
 import com.ritikqrscanner.app.domain.qr.WifiSecurity
 import com.ritikqrscanner.app.R
 
-fun launchQrAction(context: Context, action: QrAction): String? =
-    launchQrAction(context, action, AndroidQrIntentDispatcher(context))
+fun launchQrAction(context: Context, action: QrAction): String? {
+    if (action is QrAction.OpenUrl) {
+        val assessment = UrlSafetyChecker.assess(action.url)
+        if (!assessment.valid) return context.getString(R.string.link_invalid)
+        val review = buildString {
+            append(action.url)
+            assessment.warnings.forEach { warning ->
+                val label = when (warning) {
+                    UrlSafetyChecker.Warning.NON_HTTPS -> "This link uses an unencrypted connection."
+                    UrlSafetyChecker.Warning.SHORTENER -> "This shortened link hides its destination."
+                    UrlSafetyChecker.Warning.LOOKALIKE -> "This domain may resemble a different website. Check the address carefully."
+                }
+                append("\n\n").append(label)
+            }
+        }
+        AlertDialog.Builder(context)
+            .setTitle(R.string.action_open_url)
+            .setMessage(review)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.action_open_url) { _, _ ->
+                launchQrAction(context, action, AndroidQrIntentDispatcher(context))?.let {
+                    android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }.show()
+        return null
+    }
+    return launchQrAction(context, action, AndroidQrIntentDispatcher(context))
+}
 
 internal fun launchQrAction(
     context: Context,
@@ -39,6 +69,23 @@ internal fun launchQrAction(
         is QrAction.SendEmail -> prepareEmail(context, action)
         is QrAction.AddContact -> prepareContact(context, action)
         is QrAction.AddWifiNetwork -> prepareWifi(context, action)
+        is QrAction.OpenPayment -> PreparedAction(
+            Intent(Intent.ACTION_VIEW, action.uri.toUri()), context.getString(R.string.no_upi_app)
+        )
+        is QrAction.AddEvent -> PreparedAction(
+            Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).apply {
+                putExtra(CalendarContract.Events.TITLE, action.event.title)
+                putExtra(CalendarContract.Events.EVENT_LOCATION, action.event.location)
+                putExtra(CalendarContract.Events.DESCRIPTION, action.event.description)
+                putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, action.event.start.length == 8)
+                PaymentEventCodec.eventTime(action.event.start, action.event.startTimeZone)?.let {
+                    putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, it)
+                }
+                PaymentEventCodec.eventTime(action.event.end, action.event.endTimeZone)?.let {
+                    putExtra(CalendarContract.EXTRA_EVENT_END_TIME, it)
+                }
+            }, context.getString(R.string.no_calendar_app)
+        )
         QrAction.None -> return null
     }
 
@@ -76,13 +123,14 @@ fun QrAction.label(context: Context): String = when (this) {
     is QrAction.SendEmail -> context.getString(R.string.action_email)
     is QrAction.Dial -> context.getString(R.string.action_call, number)
     is QrAction.SendSms -> context.getString(R.string.action_send_sms)
+    is QrAction.OpenPayment -> context.getString(R.string.action_open_upi)
+    is QrAction.AddEvent -> context.getString(R.string.action_add_event)
     QrAction.None -> ""
 }
 
 private fun prepareWebUrl(context: Context, value: String): PreparedAction {
     val uri = value.toUri()
-    val safeScheme = uri?.scheme?.lowercase() in setOf("http", "https")
-    return if (uri != null && safeScheme && !uri.host.isNullOrBlank()) {
+    return if (UrlSafetyChecker.assess(value).valid) {
         PreparedAction(
             Intent(Intent.ACTION_VIEW, uri),
             unavailableMessage = context.getString(R.string.no_browser_app)
@@ -114,12 +162,23 @@ private fun prepareEmail(context: Context, action: QrAction.SendEmail): Prepared
 }
 
 private fun prepareContact(context: Context, action: QrAction.AddContact): PreparedAction {
-    val websiteRows = if (action.url.isBlank()) {
-        null
-    } else {
-        arrayListOf(ContentValues().apply {
+    val rows = arrayListOf<ContentValues>()
+    if (action.url.isNotBlank()) {
+        rows.add(ContentValues().apply {
             put(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Website.CONTENT_ITEM_TYPE)
             put(ContactsContract.CommonDataKinds.Website.URL, action.url)
+        })
+    }
+    action.otherPhones.forEach { phone ->
+        rows.add(ContentValues().apply {
+            put(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+            put(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+        })
+    }
+    action.otherEmails.forEach { email ->
+        rows.add(ContentValues().apply {
+            put(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE)
+            put(ContactsContract.CommonDataKinds.Email.ADDRESS, email)
         })
     }
     val intent = Intent(Intent.ACTION_INSERT).apply {
@@ -128,7 +187,10 @@ private fun prepareContact(context: Context, action: QrAction.AddContact): Prepa
         if (action.phone.isNotEmpty()) putExtra(ContactsContract.Intents.Insert.PHONE, action.phone)
         if (action.email.isNotEmpty()) putExtra(ContactsContract.Intents.Insert.EMAIL, action.email)
         if (action.note.isNotEmpty()) putExtra(ContactsContract.Intents.Insert.NOTES, action.note)
-        if (websiteRows != null) putParcelableArrayListExtra(ContactsContract.Intents.Insert.DATA, websiteRows)
+        if (action.company.isNotEmpty()) putExtra(ContactsContract.Intents.Insert.COMPANY, action.company)
+        if (action.jobTitle.isNotEmpty()) putExtra(ContactsContract.Intents.Insert.JOB_TITLE, action.jobTitle)
+        if (action.address.isNotEmpty()) putExtra(ContactsContract.Intents.Insert.POSTAL, action.address)
+        if (rows.isNotEmpty()) putParcelableArrayListExtra(ContactsContract.Intents.Insert.DATA, rows)
     }
     return PreparedAction(intent, unavailableMessage = context.getString(R.string.no_contacts_app))
 }

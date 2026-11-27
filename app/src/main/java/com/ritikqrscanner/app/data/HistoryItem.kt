@@ -13,5 +13,6 @@ data class HistoryItem(
     val timestamp: Long = System.currentTimeMillis(),
     val isPinned: Boolean = false,
     @androidx.room.ColumnInfo(defaultValue = "''") val name: String = "",
-    @androidx.room.ColumnInfo(defaultValue = "''") val collection: String = ""
+    @androidx.room.ColumnInfo(defaultValue = "''") val collection: String = "",
+    @androidx.room.ColumnInfo(defaultValue = "0") val business: Boolean = false
 )

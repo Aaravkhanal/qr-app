@@ -17,5 +17,7 @@ internal fun payloadTypeLabel(type: QrPayloadType): String = stringResource(
         QrPayloadType.TELEPHONE -> R.string.payload_type_phone
         QrPayloadType.SMS -> R.string.payload_type_sms
         QrPayloadType.UNKNOWN -> R.string.payload_type_unknown
+        QrPayloadType.UPI -> R.string.payload_type_upi
+        QrPayloadType.CALENDAR -> R.string.payload_type_calendar
     }
 )
