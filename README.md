@@ -1,8 +1,25 @@
-# QR Scanner & Reader [No ADs]
+# QRious
 
 An ad-free Android app for scanning QR codes and barcodes, creating QR codes, and keeping optional local history. Scanning and generation run on your device, with no account required.
 
-**Current app version:** `1.2.0` · **Minimum Android version:** Android 7.0 (API 24) · **Target SDK:** 36
+**Current app version:** `1.4.0` · **Minimum Android version:** Android 7.0 (API 24) · **Target SDK:** 36
+
+## Configure Google sign-in
+
+Register `com.ritikqrscanner.app` in your Firebase project and enable the Google provider in Authentication. Add fingerprints for the debug certificate you will test with and the Play app signing certificate used on users' devices. See [Firebase's Android Google sign-in setup](https://firebase.google.com/docs/auth/android/google-signin).
+
+Set these Gradle properties outside the repository, for example in your user Gradle properties file. Use the client configuration for this Firebase Android app and the OAuth client ID with type **Web application**.
+
+| Gradle property | Value |
+| --- | --- |
+| `qrious_firebase_app_id` | Firebase Android app ID |
+| `qrious_firebase_project_id` | Firebase project ID |
+| `qrious_firebase_api_key` | Firebase Android client API key |
+| `qrious_google_web_client_id` | OAuth web client ID |
+
+Builds without those values support guest mode. Configure only client IDs and the Firebase client API key. Keep OAuth client secrets, service account keys, and signing passwords out of the repository and Android app.
+
+**Signing:** An early Git commit contains a keystore and its passwords. For a first Play release, use Play App Signing and a freshly generated upload key. If that key was previously enrolled, check whether it was an upload key or an app signing key in Play Console and follow Google's corresponding reset or upgrade process before releasing. See [Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756).
 
 ## New in 1.2.0
 

@@ -1,4 +1,5 @@
 import java.io.FileInputStream
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -24,8 +25,14 @@ android {
         applicationId = "com.ritikqrscanner.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.3.0"
+        versionCode = 10
+        versionName = "1.4.0"
+
+        for (key in listOf("firebase_app_id", "firebase_project_id", "firebase_api_key", "google_web_client_id")) {
+            val value = providers.gradleProperty("qrious_$key").orElse("").get()
+            require(value.matches(Regex("[A-Za-z0-9_.:-]*"))) { "Invalid value for qrious_$key" }
+            resValue("string", "qrious_$key", if (value.isEmpty()) "\"\"" else value)
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -40,10 +47,20 @@ android {
                 FileInputStream(keystorePropertiesFile).use { input ->
                     keystoreProperties.load(input)
                 }
-                storeFile = file(keystoreProperties["storeFile"] as String)
-                storePassword = keystoreProperties["storePassword"] as String
+                val uploadKey = file(keystoreProperties.getProperty("storeFile"))
+                val fingerprint = MessageDigest.getInstance("SHA-256").digest(uploadKey.readBytes())
+                    .joinToString("") { "%02x".format(it) }
+                require(fingerprint != "4c87907cec49093bd0747e64eca89d44b39e38f21c7f4620c69fb52ed1e5ef8e") {
+                    "This keystore was exposed in Git history. Configure a new upload key."
+                }
+                storeFile = uploadKey
+                fun signingPassword(name: String): String =
+                    keystoreProperties.getProperty("${name}File")?.let { file(it).readText().trimEnd() }
+                        ?: keystoreProperties.getProperty(name)
+                        ?: error("Configure $name or ${name}File in keystore.properties")
+                storePassword = signingPassword("storePassword")
                 keyAlias = keystoreProperties["keyAlias"] as String
-                keyPassword = keystoreProperties["keyPassword"] as String
+                keyPassword = signingPassword("keyPassword")
             }
         }
     }
@@ -88,6 +105,11 @@ kotlin {
 }
 
 dependencies {
+    implementation("com.google.firebase:firebase-auth:24.0.1")
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.activity:activity-compose:1.8.2")

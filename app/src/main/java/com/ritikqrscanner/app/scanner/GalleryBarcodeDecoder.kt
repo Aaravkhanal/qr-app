@@ -23,8 +23,9 @@ suspend fun decodeGalleryBarcodes(context: Context, uri: Uri): List<Result> = wi
     try {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val boundsStream = resolver.openInputStream(uri)
             ?: throw GalleryDecodeException(context.getString(R.string.gallery_open_error))
+        boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
 
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             throw GalleryDecodeException(context.getString(R.string.gallery_invalid_image))
@@ -38,6 +39,9 @@ suspend fun decodeGalleryBarcodes(context: Context, uri: Uri): List<Result> = wi
             ?: throw GalleryDecodeException(context.getString(R.string.gallery_decode_error))
 
         try {
+            if (bitmap.width > MAX_IMAGE_DIMENSION * 2 || bitmap.height > MAX_IMAGE_DIMENSION * 2) {
+                throw GalleryDecodeException(context.getString(R.string.gallery_too_large))
+            }
             decodeWithRotations(bitmap, context.getString(R.string.gallery_no_barcode))
         } finally {
             bitmap.recycle()

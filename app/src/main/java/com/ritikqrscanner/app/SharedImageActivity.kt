@@ -17,6 +17,7 @@ import com.ritikqrscanner.app.domain.qr.QrActionResolver
 import com.ritikqrscanner.app.ui.launchQrAction
 import com.ritikqrscanner.app.ui.label
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
 
 class SharedImageActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,7 +33,9 @@ class SharedImageActivity : ComponentActivity() {
                 var message by remember { mutableStateOf("Scanning image…") }
                 LaunchedEffect(uri) {
                     try {
-                        require(intent.action == Intent.ACTION_SEND && uri?.scheme == "content")
+                        require(intent.action == Intent.ACTION_SEND && uri?.scheme == "content" &&
+                            uri.authority != "$packageName.provider" &&
+                            intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
                         results = com.ritikqrscanner.app.scanner.decodeGalleryBarcodes(this@SharedImageActivity, uri!!)
                         message = "${results.size} code(s) found. Choose a result below."
                         val settings = com.ritikqrscanner.app.data.SettingsManager(this@SharedImageActivity)
@@ -42,7 +45,11 @@ class SharedImageActivity : ComponentActivity() {
                             results.forEach { repository.add(it.text, it.barcodeFormat.name, "Scanned", business) }
                             repository.prune(settings.retentionDaysFlow.first(), settings.historyLimitFlow.first())
                         }
-                    } catch (e: Exception) { message = e.message ?: "Could not scan this image" }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        message = getString(R.string.gallery_scan_error)
+                    }
                 }
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.systemBarsPadding().padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {

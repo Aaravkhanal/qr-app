@@ -1,8 +1,14 @@
 # Privacy Policy
 
-**Effective date:** October 10, 2026
+**Effective date:** November 27, 2026
 
-Aarav Khanal built **QR Scanner & Reader [No ADs]** as a free, offline-first app. The app does not use advertising, analytics, tracking SDKs, accounts, or application-operated servers.
+Aarav Khanal built **QRious** as a free app for scanning and creating codes. These features work offline and are available without an account. QRious does not include ads or analytics.
+
+## Optional Google sign-in
+
+When you choose Google sign-in in a configured build, Google and Firebase Authentication process the information needed to verify and manage your account. This can include your email address, account identifier, and authentication information. QRious uses this information for account access. QR content, scan history, templates, and logos are not synced to the account.
+
+To remove your account, open **Settings → QRious account → Delete QRious account**. QRious may ask you to verify your Google identity again. This removes your Firebase Authentication account for QRious. To request deletion outside the app, email **khanalaarav2063@gmail.com** with the subject **QRious account deletion** and identify the email address associated with your QRious account. Never send a password or verification code. Local history remains on the device and can be removed separately in History.
 
 ## Processing on your device
 
@@ -15,7 +21,7 @@ Aarav Khanal built **QR Scanner & Reader [No ADs]** as a free, offline-first app
 
 When **Save to history** is enabled, the app stores non-sensitive scanned and generated values in a local Room database. Consecutive duplicate values are not stored again. History stays on the device until you delete an item, clear all history, uninstall the app, or clear the app's data.
 
-Sensitive payload categories are excluded from history even when the setting is enabled. These categories are Wi-Fi credentials, contacts/vCards, email addresses and messages, telephone numbers, and SMS recipients or messages. When this privacy behavior is first applied, previously stored entries recognized as one of those categories are removed from local history. Full sensitive values are used only transiently to display a result or perform the action you request.
+Sensitive payload categories are excluded from history even when the setting is enabled. These include Wi-Fi credentials, contacts, email, telephone numbers, SMS, UPI payments, and calendar events. QRious removes old history entries it recognizes as sensitive. If you explicitly save a Business template, the form fields you enter are stored locally, including any credentials in those fields. You can delete saved templates from Create.
 
 You can disable all future history storage in **Settings → Privacy → Save to history**. Disabling the setting does not remove existing non-sensitive history; use **Clear History** for that.
 
@@ -27,8 +33,10 @@ Application backup is disabled. The local history database, preferences, cached 
 
 - **Camera:** scans codes through the camera.
 - **Vibration:** provides optional scan feedback.
+- **Biometric authentication:** unlocks local History when enabled.
+- **Internet:** supports optional Google sign-in and account management.
 
-The app does not request Internet, location, broad storage, or Wi-Fi control permissions. Selecting, saving, opening, sharing, or adding content may display an Android system or another app's confirmation screen.
+The app does not request location, broad storage, or Wi-Fi control permissions. Selecting, saving, opening, sharing, or adding content may display an Android system or another app's confirmation screen.
 
 ## Temporary shared files
 

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">QR Scanner &amp; Reader [No ADs]</string>
+    <string name="app_name">QRious</string>
     <string name="nav_scan">Scan</string>
     <string name="nav_create">Create</string>
     <string name="nav_history">History</string>
@@ -61,7 +61,7 @@
     <string name="scan_sound_description">Play a confirmation sound after a successful scan</string>
     <string name="settings_privacy">Privacy</string>
     <string name="privacy_center_title">Privacy by design</string>
-    <string name="privacy_center_description">Scanning and QR generation happen on your device. There are no ads, trackers, or account requirements.</string>
+    <string name="privacy_center_description">Scanning and creation happen on your device without an account. Optional Google sign-in uses Firebase Authentication.</string>
     <string name="privacy_sensitive_note">Sensitive QR types are never added to history.</string>
     <string name="save_history">Save to history</string>
     <string name="save_history_description">Save non-sensitive scans and generated codes. Wi-Fi, contacts, email, phone, SMS, payments, and calendar events are excluded.</string>

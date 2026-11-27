@@ -97,6 +97,8 @@ fun SettingsScreen() {
             }
         }
 
+        AccountSettings()
+
         // Theme Selection
         SettingsSection(title = stringResource(R.string.settings_appearance), icon = Icons.Default.Palette) {
             val themeOptions = listOf(
